@@ -1,0 +1,40 @@
+name: Sign Hisaab update
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        required: true
+        type: string
+      sha256:
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  sign:
+    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check published bytes without executing them
+        env:
+          VERSION: ${{ inputs.version }}
+          CHECKSUM: ${{ inputs.sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$CHECKSUM" =~ ^[a-f0-9]{64}$ ]]
+          file="Hisaab-Setup-$VERSION.exe"
+          curl -fsSL --proto '=https' --proto-redir '=https' "https://github.com/SyedAliHamad/hisaab-downloads/releases/download/v$VERSION/$file" -o installer
+          echo "$CHECKSUM  installer" | sha256sum -c -
+          printf 'hisaab-release\n%s\n%s\n%s\n' "$VERSION" "$file" "$CHECKSUM" > message
+      - name: Sign verified release message
+        env:
+          HISAAB_SIGNER: ${{ secrets.HISAAB_SIGNER }}
+        run: |
+          node <<'JS'
+          const c = require('node:crypto')
+          const key = c.createPrivateKey({format:'der', type:'pkcs8', key:Buffer.from(process.env.HISAAB_SIGNER, 'base64')})
+          const signature = c.sign(null,require('node:fs').readFileSync('message'),key)
+          console.log('HISAAB_SIGNATURE=' + signature.toString('base64'))
+          JS
